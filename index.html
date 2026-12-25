@@ -121,6 +121,26 @@
   .cme-footer-row { display: grid; background: rgba(154,125,74,0.05); }
   .cme-footer-cell { padding: 10px 14px; font-size: 11px; color: var(--gold); border-right: 1px solid var(--border); letter-spacing: 0.06em; }
   .cme-footer-total { padding: 10px 14px; font-size: 13px; font-weight: 600; color: var(--ink); text-align: center; }
+  .photo-gallery { margin-bottom: 40px; }
+  .photo-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .photo-gallery-item { display: block; width: 100%; padding: 0; border: 1px solid var(--border); background: var(--cream-dark); cursor: zoom-in; }
+  .photo-gallery-item img { display: block; width: 100%; height: auto; }
+  .photo-gallery-status { color: var(--ink-muted); font-size: 13px; line-height: 1.6; }
+  .photo-viewer { width: min(92vw, 1100px); max-width: none; max-height: 92vh; margin: auto; padding: 20px; border: 1px solid var(--border-strong); background: var(--cream); color: var(--ink); }
+  .photo-viewer::backdrop { background: rgba(20, 20, 18, 0.85); }
+  .photo-viewer-toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+  .photo-viewer-button { min-width: 44px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-strong); background: var(--cream); color: var(--ink); font: inherit; cursor: pointer; }
+  .photo-viewer-button:hover { background: var(--cream-dark); }
+  .photo-viewer-figure { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .photo-viewer-image { display: block; max-width: 100%; max-height: calc(92vh - 112px); width: auto; height: auto; object-fit: contain; }
+  .photo-viewer-caption { color: var(--ink-soft); font-size: 13px; text-align: center; }
+  @media (max-width: 768px) {
+    .photo-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 480px) {
+    .photo-gallery-grid { grid-template-columns: minmax(0, 1fr); }
+    .photo-viewer { padding: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -273,6 +293,15 @@
 
   </div>
   <!-- ===== 我的青澀故事 結束 ===== -->
+
+  <section class="photo-gallery" aria-labelledby="photo-gallery-title">
+    <div class="section-divider">
+      <h2 class="section-divider-label" id="photo-gallery-title">Photo Gallery</h2>
+      <div class="section-divider-line"></div>
+    </div>
+    <div class="photo-gallery-grid" id="photo-gallery-grid"></div>
+    <p class="photo-gallery-status" id="photo-gallery-status" role="status" aria-live="polite">Loading photos…</p>
+  </section>
   </div>
 
   <div class="page-footer">
@@ -286,5 +315,97 @@
     </div>
   </div>
 </div>
+<dialog class="photo-viewer" id="photo-viewer" aria-labelledby="photo-viewer-caption">
+  <div class="photo-viewer-toolbar">
+    <button class="photo-viewer-button" id="photo-previous" type="button" aria-label="Previous photo">‹</button>
+    <button class="photo-viewer-button" id="photo-next" type="button" aria-label="Next photo">›</button>
+    <button class="photo-viewer-button" id="photo-close" type="button" aria-label="Close photo viewer" autofocus>×</button>
+  </div>
+  <figure class="photo-viewer-figure">
+    <img class="photo-viewer-image" id="photo-viewer-image" alt="">
+    <figcaption class="photo-viewer-caption" id="photo-viewer-caption"></figcaption>
+  </figure>
+</dialog>
+<script>
+  const gallery = document.getElementById('photo-gallery-grid');
+  const galleryStatus = document.getElementById('photo-gallery-status');
+  const viewer = document.getElementById('photo-viewer');
+  const viewerImage = document.getElementById('photo-viewer-image');
+  const viewerCaption = document.getElementById('photo-viewer-caption');
+  const previousButton = document.getElementById('photo-previous');
+  const nextButton = document.getElementById('photo-next');
+  const photos = [];
+  let currentPhotoIndex = 0;
+
+  function displayPhoto(index) {
+    currentPhotoIndex = (index + photos.length) % photos.length;
+    const photo = photos[currentPhotoIndex];
+    viewerImage.src = photo.path;
+    viewerImage.alt = `Photo ${photo.name}`;
+    viewerCaption.textContent = photo.name;
+  }
+
+  function openViewer(index) {
+    displayPhoto(index);
+    const hasMultiplePhotos = photos.length > 1;
+    previousButton.disabled = !hasMultiplePhotos;
+    nextButton.disabled = !hasMultiplePhotos;
+    viewer.showModal();
+  }
+
+  fetch('Photo/photo-manifest.json')
+    .then((response) => {
+      if (!response.ok) throw new Error(`Photo manifest request failed: ${response.status}`);
+      return response.json();
+    })
+    .then((manifest) => {
+      if (!Array.isArray(manifest)) throw new Error('Photo manifest must be a JSON array.');
+
+      manifest.forEach((path) => {
+        if (typeof path !== 'string' || !/^Photo\/.+\.jpe?g$/i.test(path)) return;
+        const name = decodeURIComponent(path.slice('Photo/'.length));
+        const photo = { path, name };
+        photos.push(photo);
+
+        const button = document.createElement('button');
+        button.className = 'photo-gallery-item';
+        button.type = 'button';
+        button.setAttribute('aria-label', `Enlarge photo ${name}`);
+
+        const image = document.createElement('img');
+        image.src = path;
+        image.alt = `Photo ${name.replace(/\.jpe?g$/i, '')}`;
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        button.append(image);
+        button.addEventListener('click', () => openViewer(photos.indexOf(photo)));
+        gallery.append(button);
+      });
+
+      galleryStatus.textContent = photos.length
+        ? `${photos.length} photos`
+        : 'No photos are available yet.';
+    })
+    .catch((error) => {
+      console.error('Unable to load the photo gallery.', error);
+      galleryStatus.textContent = 'Photos could not be loaded.';
+    });
+
+  previousButton.addEventListener('click', () => displayPhoto(currentPhotoIndex - 1));
+  nextButton.addEventListener('click', () => displayPhoto(currentPhotoIndex + 1));
+  document.getElementById('photo-close').addEventListener('click', () => viewer.close());
+  viewer.addEventListener('click', (event) => {
+    if (event.target === viewer) viewer.close();
+  });
+  viewer.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      displayPhoto(currentPhotoIndex - 1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      displayPhoto(currentPhotoIndex + 1);
+    }
+  });
+</script>
 </body>
 </html>
